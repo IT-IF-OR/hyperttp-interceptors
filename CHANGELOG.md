@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.0.4] - 2026-12-03
+
+### Changed
+
+- Return synchronous interceptor replacements directly; return a promise only when a registered interceptor is asynchronous.
+- Update `@hyperttp/types` to `^0.5.8` and development tooling dependencies.
+
+### Fixed
+
+- Convert synchronous interceptor callback exceptions into rejected promises, matching asynchronous hook errors.
+
+### Tests
+
+- Add coverage for synchronous replacement values, callback order, cleared managers, rejected errors, and asynchronous replacement chaining.
+
+### Tooling
+
+- Add explicit Node.js, Bun, Deno, and headless Chromium test commands plus a sequential four-runtime matrix; preserve the existing `test` command.
+- Merge the base test configuration into a separate Playwright browser configuration, align the browser provider with Vitest 5.1.2, and document setup and commands in English and Russian.
+- Add root-level `tsconfig.test.json` and include source and test typechecking in the `typecheck` command.
+- Add GitHub Actions quality/build checks and Node.js, Bun, Deno, and Chromium runtime jobs; create a missing `v<version>` tag only after all required jobs succeed on a push to `main`, without replacing existing tags.
+
 ## [3.0.0] - 2026-11-03
 
 - Require `@hyperttp/types@^0.5.0` and validate against the registry declarations.

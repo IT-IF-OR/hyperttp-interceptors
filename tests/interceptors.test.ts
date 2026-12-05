@@ -74,6 +74,104 @@ describe("InterceptorManager", () => {
 });
 
 describe("withInterceptors", () => {
+  it("returns synchronous replacements directly and preserves callback order", () => {
+    const replacement = { ...request, metadata: { replaced: true } };
+    const replacementResponse = { ...response, data: "replaced" };
+    const order: string[] = [];
+    const plugin = withInterceptors({
+      request: [
+        () => {
+          order.push("request:first");
+          return replacement;
+        },
+        (current) => {
+          expect(current).toBe(replacement);
+          order.push("request:second");
+        },
+      ],
+      response: [
+        () => {
+          order.push("response:first");
+          return replacementResponse;
+        },
+        (current) => {
+          expect(current).toBe(replacementResponse);
+          order.push("response:second");
+        },
+      ],
+    });
+    const context = pluginContext();
+    plugin.setup?.(context);
+    expect(plugin.onRequest?.(request, context, requestContext)).toBe(replacement);
+    expect(plugin.onResponse?.(response, replacement, context, requestContext)).toBe(
+      replacementResponse,
+    );
+    expect(order).toEqual(["request:first", "request:second", "response:first", "response:second"]);
+  });
+
+  it("returns undefined with no registered callbacks or after clear", () => {
+    const plugin = withInterceptors();
+    expect(plugin.onRequest?.(request)).toBeUndefined();
+    expect(plugin.onResponse?.(response)).toBeUndefined();
+    const context = pluginContext();
+    plugin.setup?.(context);
+    context.interceptors?.addRequest((current) => current);
+    context.interceptors?.addResponse((current) => current);
+    context.interceptors?.clear();
+    expect(plugin.onRequest?.(request, context)).toBeUndefined();
+    expect(plugin.onResponse?.(response, request, context)).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    "keeps thrown callbacks as rejections (after async boundary: %s)",
+    async (afterAsync) => {
+      const reason = new Error("interceptor failed");
+      const fail = () => {
+        throw reason;
+      };
+      const after = vi.fn();
+      const plugin = withInterceptors({
+        request: afterAsync ? [async (current) => current, fail, after] : [fail, after],
+        response: afterAsync ? [async (current) => current, fail, after] : [fail, after],
+      });
+      plugin.setup?.(pluginContext());
+      let pendingRequest: unknown;
+      let pendingResponse: unknown;
+      expect(() => {
+        pendingRequest = plugin.onRequest?.(request);
+      }).not.toThrow();
+      expect(() => {
+        pendingResponse = plugin.onResponse?.(response);
+      }).not.toThrow();
+      await expect(pendingRequest).rejects.toBe(reason);
+      await expect(pendingResponse).rejects.toBe(reason);
+      expect(after).not.toHaveBeenCalled();
+    },
+  );
+
+  it("waits for asynchronous replacements before running later callbacks", async () => {
+    const replacement = { ...request, metadata: { replaced: true } };
+    const replacementResponse = { ...response, data: "async" };
+    const laterRequest = vi.fn((current: SendRequest) => {
+      expect(current).toBe(replacement);
+    });
+    const laterResponse = vi.fn((current: UniversalResponse) => {
+      expect(current).toBe(replacementResponse);
+    });
+    const plugin = withInterceptors({
+      request: [async () => replacement, laterRequest],
+      response: [async () => replacementResponse, laterResponse],
+    });
+    plugin.setup?.(pluginContext());
+    const pendingRequest = plugin.onRequest?.(request);
+    const pendingResponse = plugin.onResponse?.(response);
+    expect(laterRequest).not.toHaveBeenCalled();
+    expect(laterResponse).not.toHaveBeenCalled();
+    await expect(pendingRequest).resolves.toBe(replacement);
+    await expect(pendingResponse).resolves.toBe(replacementResponse);
+    expect(laterRequest).toHaveBeenCalledOnce();
+    expect(laterResponse).toHaveBeenCalledOnce();
+  });
   it("honors activation defaults and explicit overrides", () => {
     expect(withInterceptors().enabled?.({})).toBe(false);
     expect(withInterceptors().enabled?.({ interceptors: {} })).toBe(true);
